@@ -38,7 +38,7 @@ jobs:
           WORKBUDDY_DOMAIN: ${{ secrets.WORKBUDDY_DOMAIN }}
         run: python scripts/travel.py
       - name: Send failure email to QQ
-        if: always()
+        if: failure()
         env:
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_SMTP_PASSWORD: ${{ secrets.QQ_SMTP_PASSWORD }}
