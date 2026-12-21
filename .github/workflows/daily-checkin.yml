@@ -1,11 +1,11 @@
 name: WorkBuddy Daily Checkin
 on:
   schedule:
-    # 北京时间 00:36 = UTC 16:36。不要改这条 cron，也不要改成整点。
+    # Beijing 00:36 = UTC 16:36
     - cron: "36 16 * * *"
-    # 北京时间 12:23 = UTC 04:23。同一天补跑；已签到会跳过领取，仍会兑换连登奖励。
+    # Beijing 12:23 = UTC 04:23
     - cron: "23 4 * * *"
-    # 北京时间 20:41 = UTC 12:41。前两槽被丢掉时，当天晚上再领一次。活跃地图哪一槽先看到空格，就由那一槽点亮。
+    # Beijing 20:41 = UTC 12:41
     - cron: "41 12 * * *"
   workflow_dispatch:
 permissions:
@@ -28,7 +28,6 @@ jobs:
           WORKBUDDY_UID: ${{ secrets.WORKBUDDY_UID }}
           WORKBUDDY_DOMAIN: ${{ secrets.WORKBUDDY_DOMAIN }}
           WORKBUDDY_ENTERPRISE_ID: ${{ secrets.WORKBUDDY_ENTERPRISE_ID }}
-          # 别人也能看到仓库时保持为空。只有自己能看的仓库，想在日志里看账户总额时，把 Actions Variable 设为 1。
           WORKBUDDY_SHOW_BALANCE: ${{ vars.WORKBUDDY_SHOW_BALANCE }}
         run: python scripts/checkin.py
       - name: Buddy travel
@@ -38,3 +37,45 @@ jobs:
           WORKBUDDY_UID: ${{ secrets.WORKBUDDY_UID }}
           WORKBUDDY_DOMAIN: ${{ secrets.WORKBUDDY_DOMAIN }}
         run: python scripts/travel.py
+      - name: Send failure email to QQ
+        if: failure()
+        env:
+          QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
+          QQ_SMTP_PASSWORD: ${{ secrets.QQ_SMTP_PASSWORD }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python - <<'PY'
+          import os
+          import smtplib
+          from email.message import EmailMessage
+
+          sender = os.environ.get("QQ_EMAIL", "").strip()
+          password = os.environ.get("QQ_SMTP_PASSWORD", "").strip()
+          if not sender or not password:
+              print("QQ_EMAIL or QQ_SMTP_PASSWORD not set; skip email.")
+              raise SystemExit(0)
+
+          receiver = sender
+          repo = os.environ.get("REPO", "")
+          number = os.environ.get("RUN_NUMBER", "")
+          url = os.environ.get("RUN_URL", "")
+          subject = f"[GitHub Actions] {repo} checkin #{number} FAILED"
+          body = (
+              f"Workflow: WorkBuddy Daily Checkin\n"
+              f"Run: #{number}\n"
+              f"Repository: {repo}\n"
+              f"Details: {url}\n"
+          )
+          msg = EmailMessage()
+          msg["Subject"] = subject
+          msg["From"] = sender
+          msg["To"] = receiver
+          msg.set_content(body)
+
+          with smtplib.SMTP_SSL("smtp.qq.com", 465, timeout=20) as smtp:
+              smtp.login(sender, password)
+              smtp.send_message(msg)
+          print("Failure email sent.")
+          PY
